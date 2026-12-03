@@ -1,32 +1,41 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const config = window.APP_CONFIG || {};
-  const names = ['Laura', 'Fali', 'Natalia', 'Mamá', 'Papá'];
-  let client, token = null, gifts = [], filter = 'all';
+  let client;
+  let token = null;
+  let gifts = [];
+  let filter = 'all';
+  let authMode = 'login';
 
   const show = (id, yes = true) => $(id).classList.toggle('hidden', !yes);
-  const error = (message) => {
-    $('errorNotice').textContent = message;
-    show('errorNotice');
-  };
   const clearError = () => {
     $('errorNotice').textContent = '';
     show('errorNotice', false);
+  };
+  const error = (message) => {
+    $('errorNotice').textContent = message;
+    show('errorNotice');
   };
   const euros = (n) => Number(n || 0).toLocaleString('es-ES', {
     style: 'currency',
     currency: 'EUR'
   });
-  const escapeHtml = (s) => String(s || '').replace(/[&<>"']/g, c => ({
+  const escapeHtml = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
     "'": '&#39;'
   }[c]));
-  const routeToken = () => {
-    const p = new URLSearchParams(location.hash.slice(1));
-    return p.get('share');
+  const routeToken = () => new URLSearchParams(location.hash.slice(1)).get('share');
+  const setTitle = (title, subtitle) => {
+    $('pageTitle').textContent = title;
+    $('pageSubtitle').textContent = subtitle;
+  };
+  const hideMainSections = () => {
+    show('authPanel', false);
+    show('myApp', false);
+    show('sharedApp', false);
   };
 
   async function start() {
@@ -42,33 +51,107 @@
       return;
     }
 
-    client = window.supabase.createClient(
-      config.SUPABASE_URL,
-      config.SUPABASE_ANON_KEY
-    );
-
+    client = window.supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
     show('loading', false);
-    token = routeToken();
 
-    if (token) {
+    if (routeToken()) {
+      token = routeToken();
       await openShared();
     } else {
-      await openAdmin();
+      await openHome();
     }
 
-    client.auth.onAuthStateChange(() => {
-      if (!routeToken()) openAdmin();
+    client.auth.onAuthStateChange((_event, session) => {
+      if (routeToken()) return;
+      window.setTimeout(() => {
+        if (session) openDashboard();
+        else openAuth();
+      }, 0);
     });
+  }
+
+  async function openHome() {
+    const { data: { session } } = await client.auth.getSession();
+    if (session) await openDashboard();
+    else openAuth();
+  }
+
+  function openAuth() {
+    clearError();
+    hideMainSections();
+    show('setupNotice', false);
+    $('modeBadge').textContent = 'Acceso';
+    show('modeBadge');
+    setTitle('Tus regalos, en orden.', 'Crea una cuenta o inicia sesión para gestionar tus listas.');
+    show('authPanel');
+    setAuthMode(authMode);
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    $('loginForm').classList.toggle('hidden', mode !== 'login');
+    $('registerForm').classList.toggle('hidden', mode !== 'register');
+    document.querySelectorAll('[data-auth-mode]').forEach((button) => {
+      button.classList.toggle('active', button.dataset.authMode === mode);
+    });
+    $('authNotice').textContent = '';
+    show('authNotice', false);
+  }
+
+  async function openDashboard() {
+    clearError();
+    token = null;
+    hideMainSections();
+    show('setupNotice', false);
+    $('modeBadge').textContent = 'Mi cuenta';
+    show('modeBadge');
+    setTitle('Mis listas de regalos', 'Añade una persona para empezar. Tus listas son privadas.');
+    show('myApp');
+
+    const { data: lists, error: listError } = await client.rpc('get_my_lists');
+    if (listError) {
+      error('No se pudieron cargar tus listas. Recarga la página e inténtalo de nuevo.');
+      return;
+    }
+
+    const cards = await Promise.all((lists || []).map(async (list) => {
+      const { data: rows, error: giftsError } = await client.rpc('get_my_gifts', {
+        p_list_id: list.list_id
+      });
+      if (giftsError) {
+        return '<article class="admin-person"><h3>' + escapeHtml(list.person_name) +
+          '</h3><p>No se pudieron cargar los regalos.</p></article>';
+      }
+
+      const items = rows || [];
+      const pending = items.filter((g) => !g.purchased)
+        .reduce((sum, g) => sum + Number(g.price), 0);
+      const bought = items.filter((g) => g.purchased)
+        .reduce((sum, g) => sum + Number(g.price), 0);
+      const url = location.origin + location.pathname + '#share=' + list.share_token;
+
+      return '<article class="admin-person">' +
+        '<h3>' + escapeHtml(list.person_name) + '</h3>' +
+        '<p class="totals-line">Pendiente ' + euros(pending) +
+        ' · Comprado ' + euros(bought) + ' · Total ' + euros(pending + bought) + '</p>' +
+        '<input class="input share-url" readonly value="' + escapeHtml(url) + '">' +
+        '<div class="admin-actions">' +
+        '<button class="button primary" type="button" data-copy="' + escapeHtml(url) + '">Copiar enlace</button>' +
+        '<a class="button" href="#share=' + encodeURIComponent(list.share_token) + '">Abrir lista</a>' +
+        '<button class="button danger-button" type="button" data-delete-list="' + list.list_id + '">Eliminar</button>' +
+        '</div></article>';
+    }));
+
+    $('myLists').innerHTML = cards.join('') ||
+      '<div class="panel empty">Todavía no tienes personas. Añade la primera con el formulario.</div>';
   }
 
   async function openShared() {
     clearError();
+    hideMainSections();
     show('setupNotice', false);
-    show('adminApp', false);
-    show('adminLogin', false);
-    show('sharedApp', false);
 
-    if (!/^[0-9a-f-]{36}$/i.test(token)) {
+    if (!token || !/^[0-9a-f-]{36}$/i.test(token)) {
       error('El enlace no parece válido. Pide que te envíen el enlace correcto.');
       return;
     }
@@ -86,277 +169,223 @@
       return;
     }
 
-    $('pageTitle').textContent = `Regalos para ${person}`;
-    $('pageSubtitle').textContent = 'Lista compartida';
-    $('listTitle').textContent = `Regalos de ${person}`;
     $('modeBadge').textContent = 'Lista compartida';
     show('modeBadge');
-
+    setTitle('Regalos para ' + person, 'Lista compartida');
+    $('listTitle').textContent = 'Regalos de ' + person;
     gifts = rows || [];
+    filter = 'all';
     renderGifts();
     show('sharedApp');
   }
 
   function renderGifts() {
-    const pending = gifts
-      .filter(g => !g.purchased)
+    const pending = gifts.filter((g) => !g.purchased)
       .reduce((sum, g) => sum + Number(g.price), 0);
-
-    const bought = gifts
-      .filter(g => g.purchased)
+    const bought = gifts.filter((g) => g.purchased)
       .reduce((sum, g) => sum + Number(g.price), 0);
-
     $('pendingTotal').textContent = euros(pending);
     $('boughtTotal').textContent = euros(bought);
     $('grandTotal').textContent = euros(pending + bought);
 
-    const visible = gifts.filter(g =>
-      filter === 'all' ||
-      (filter === 'bought' ? g.purchased : !g.purchased)
+    const visible = gifts.filter((g) =>
+      filter === 'all' || (filter === 'bought' ? g.purchased : !g.purchased)
     );
-
     $('giftList').innerHTML = visible.length
-      ? visible.map(g => `
-          <div class="row">
-            <input
-              class="check"
-              type="checkbox"
-              data-toggle="${g.id}"
-              aria-label="Marcar como ${g.purchased ? 'pendiente' : 'comprado'}"
-              ${g.purchased ? 'checked' : ''}
-            >
-            <span class="gift-name ${g.purchased ? 'done' : ''}">
-              ${escapeHtml(g.name)}
-            </span>
-            <span class="gift-price">${euros(g.price)}</span>
-            <span class="gift-payer">
-              ${g.paid_by ? `Pagado por ${escapeHtml(g.paid_by)}` : ''}
-            </span>
-            <button
-              class="remove"
-              type="button"
-              data-remove="${g.id}"
-              aria-label="Eliminar regalo"
-            >×</button>
-          </div>
-        `).join('')
+      ? visible.map((g) =>
+        '<div class="row">' +
+        '<input class="check" type="checkbox" data-toggle="' + g.id + '" ' +
+        'aria-label="Marcar como ' + (g.purchased ? 'pendiente' : 'comprado') + '" ' +
+        (g.purchased ? 'checked' : '') + '>' +
+        '<span class="gift-name ' + (g.purchased ? 'done' : '') + '">' + escapeHtml(g.name) + '</span>' +
+        '<span class="gift-price">' + euros(g.price) + '</span>' +
+        '<span class="gift-payer">' +
+        (g.paid_by ? 'Pagado por ' + escapeHtml(g.paid_by) : '') + '</span>' +
+        '<button class="remove" type="button" data-remove="' + g.id + '" aria-label="Eliminar regalo">×</button>' +
+        '</div>'
+      ).join('')
       : '<div class="empty">No hay regalos en esta lista todavía.</div>';
 
-    document.querySelectorAll('.filter').forEach(button => {
+    document.querySelectorAll('.filter').forEach((button) => {
       button.classList.toggle('active', button.dataset.filter === filter);
     });
   }
 
-  $('giftList').addEventListener('change', async (e) => {
-    const id = e.target.dataset.toggle;
+  $('loginForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    clearError();
+    const button = event.submitter;
+    button.disabled = true;
+    const { error: authError } = await client.auth.signInWithPassword({
+      email: $('loginEmail').value.trim(),
+      password: $('loginPassword').value
+    });
+    button.disabled = false;
+    if (authError) {
+      error('No se pudo iniciar sesión. Revisa el correo y la contraseña.');
+      return;
+    }
+    await openDashboard();
+  });
+
+  $('registerForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    clearError();
+    const email = $('registerEmail').value.trim();
+    const password = $('registerPassword').value;
+    if (password.length < 6) {
+      error('La contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+    const button = event.submitter;
+    button.disabled = true;
+    const { data, error: authError } = await client.auth.signUp({ email, password });
+    button.disabled = false;
+    if (authError) {
+      error('No se pudo crear la cuenta. Comprueba el correo y que la contraseña tenga al menos 6 caracteres.');
+      return;
+    }
+    if (data.session) {
+      await openDashboard();
+    } else {
+      setAuthMode('login');
+      $('authNotice').textContent =
+        'Cuenta creada. Revisa tu correo y confirma la dirección antes de iniciar sesión.';
+      show('authNotice');
+      $('loginEmail').value = email;
+    }
+  });
+
+  $('addPersonForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    clearError();
+    const name = $('personName').value.trim();
+    if (!name) return;
+    const button = event.submitter;
+    button.disabled = true;
+    const { error: createError } = await client.rpc('create_gift_list', {
+      p_person_name: name
+    });
+    button.disabled = false;
+    if (createError) {
+      error('No se pudo añadir esa persona. Puede que ya tengas una lista con ese nombre.');
+      return;
+    }
+    event.target.reset();
+    await openDashboard();
+    $('personName').focus();
+  });
+
+  $('myLists').addEventListener('click', async (event) => {
+    const copyUrl = event.target.dataset.copy;
+    if (copyUrl) {
+      try {
+        await navigator.clipboard.writeText(copyUrl);
+        event.target.textContent = 'Enlace copiado';
+        window.setTimeout(() => { event.target.textContent = 'Copiar enlace'; }, 1600);
+      } catch {
+        const input = event.target.closest('.admin-person').querySelector('.share-url');
+        input.focus();
+        input.select();
+        document.execCommand('copy');
+        event.target.textContent = 'Enlace copiado';
+      }
+      return;
+    }
+
+    const listId = event.target.dataset.deleteList;
+    if (!listId) return;
+    if (!window.confirm('¿Eliminar esta persona y todos sus regalos?')) return;
+    const { data: removed, error: deleteError } = await client.rpc('delete_gift_list', {
+      p_list_id: listId
+    });
+    if (deleteError || !removed) {
+      error('No se pudo eliminar la lista.');
+      return;
+    }
+    await openDashboard();
+  });
+
+  $('logout').addEventListener('click', async () => {
+    await client.auth.signOut();
+    token = null;
+    openAuth();
+  });
+
+  $('giftList').addEventListener('change', async (event) => {
+    const id = event.target.dataset.toggle;
     if (!id) return;
-
-    e.target.disabled = true;
-
-    const { error: err } = await client.rpc('set_shared_gift_status', {
+    event.target.disabled = true;
+    const { error: updateError } = await client.rpc('set_shared_gift_status', {
       p_token: token,
       p_gift_id: id,
-      p_purchased: e.target.checked
+      p_purchased: event.target.checked
     });
-
-    if (err) {
+    if (updateError) {
       error('No se pudo actualizar el regalo. Comprueba la conexión e inténtalo otra vez.');
       await openShared();
       return;
     }
-
-    const item = gifts.find(g => g.id === id);
-    if (item) item.purchased = e.target.checked;
-
+    const item = gifts.find((gift) => gift.id === id);
+    if (item) item.purchased = event.target.checked;
     renderGifts();
   });
 
-  $('giftList').addEventListener('click', async (e) => {
-    const id = e.target.closest('[data-remove]')?.dataset.remove;
+  $('giftList').addEventListener('click', async (event) => {
+    const id = event.target.closest('[data-remove]')?.dataset.remove;
     if (!id) return;
-
-    const { error: err } = await client.rpc('delete_shared_gift', {
+    const { error: deleteError } = await client.rpc('delete_shared_gift', {
       p_token: token,
       p_gift_id: id
     });
-
-    if (err) {
+    if (deleteError) {
       error('No se pudo eliminar el regalo. Inténtalo otra vez.');
       return;
     }
-
-    gifts = gifts.filter(g => g.id !== id);
+    gifts = gifts.filter((gift) => gift.id !== id);
     renderGifts();
   });
 
-  $('addForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-
+  $('addForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
     const name = $('giftName').value.trim();
     const price = Number($('giftPrice').value);
     const paidBy = $('giftPaidBy').value.trim();
-
     if (!name || !Number.isFinite(price) || price < 0) return;
 
-    const button = e.submitter;
+    const button = event.submitter;
     button.disabled = true;
-
-    const { error: err } = await client.rpc('add_shared_gift', {
+    const { error: addError } = await client.rpc('add_shared_gift', {
       p_token: token,
       p_name: name,
       p_price: price,
       p_paid_by: paidBy
     });
-
     button.disabled = false;
-
-    if (err) {
-      error('No se pudo guardar el regalo. Comprueba la conexión e inténtalo de nuevo.');
+    if (addError) {
+      error('No se pudo guardar el regalo. Comprueba que Supabase está actualizado e inténtalo de nuevo.');
       return;
     }
-
-    e.target.reset();
+    event.target.reset();
     await openShared();
     $('giftName').focus();
   });
 
-  document.querySelector('.filters').addEventListener('click', (e) => {
-    if (e.target.dataset.filter) {
-      filter = e.target.dataset.filter;
-      renderGifts();
-    }
+  document.querySelectorAll('[data-auth-mode]').forEach((button) => {
+    button.addEventListener('click', () => setAuthMode(button.dataset.authMode));
   });
 
-  async function openAdmin() {
-    clearError();
-    token = null;
-    show('setupNotice', false);
-    show('sharedApp', false);
-    $('modeBadge').textContent = 'Administración';
-    show('modeBadge');
-
-    $('pageTitle').textContent = 'Tus regalos, en orden.';
-    $('pageSubtitle').textContent = 'Acceso privado para administrar todas las listas.';
-
-    const { data: { session } } = await client.auth.getSession();
-
-    if (!session) {
-      show('adminApp', false);
-      show('adminLogin');
-      return;
-    }
-
-    show('adminLogin', false);
-    show('adminApp');
-
-    const { data: lists, error: err } = await client.rpc('get_admin_lists');
-
-    if (err) {
-      error('Esta cuenta no tiene acceso de administración o no se pudo cargar la información.');
-      return;
-    }
-
-    const cards = await Promise.all((lists || []).map(async (list) => {
-      const { data: rows } = await client.rpc('get_admin_gifts', {
-        p_list_id: list.list_id
-      });
-
-      const items = rows || [];
-
-      const pending = items
-        .filter(g => !g.purchased)
-        .reduce((sum, g) => sum + Number(g.price), 0);
-
-      const bought = items
-        .filter(g => g.purchased)
-        .reduce((sum, g) => sum + Number(g.price), 0);
-
-      const url = `${location.origin}${location.pathname}#share=${list.share_token}`;
-
-      return `
-        <article class="admin-person">
-          <h3>${escapeHtml(list.person_name)}</h3>
-          <p class="totals-line">
-            Pendiente ${euros(pending)} ·
-            Comprado ${euros(bought)} ·
-            Total ${euros(pending + bought)}
-          </p>
-          <input
-            class="input share-url"
-            readonly
-            value="${escapeHtml(url)}"
-          >
-          <div class="admin-actions">
-            <button
-              class="button primary"
-              data-copy="${escapeHtml(url)}"
-            >Copiar enlace</button>
-            <a class="button" href="#share=${list.share_token}">Abrir lista</a>
-          </div>
-        </article>
-      `;
-    }));
-
-    $('adminLists').innerHTML = cards.join('') ||
-      '<div class="panel">No hay listas creadas.</div>';
-  }
-
-  $('loginForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    clearError();
-
-    const button = e.submitter;
-    button.disabled = true;
-
-    const { error: err } = await client.auth.signInWithPassword({
-      email: $('email').value,
-      password: $('password').value
-    });
-
-    button.disabled = false;
-
-    if (err) {
-      error('No se pudo iniciar sesión. Revisa el correo y la contraseña.');
-      return;
-    }
-
-    await openAdmin();
-  });
-
-  $('logout').addEventListener('click', async () => {
-    await client.auth.signOut();
-    await openAdmin();
-  });
-
-  $('adminLists').addEventListener('click', async (e) => {
-    const url = e.target.dataset.copy;
-    if (!url) return;
-
-    try {
-      await navigator.clipboard.writeText(url);
-      e.target.textContent = 'Enlace copiado';
-      setTimeout(() => {
-        e.target.textContent = 'Copiar enlace';
-      }, 1600);
-    } catch {
-      const input = e.target.closest('.admin-person').querySelector('.share-url');
-      input.select();
-      document.execCommand('copy');
-      e.target.textContent = 'Enlace copiado';
-    }
+  document.querySelector('.filters').addEventListener('click', (event) => {
+    if (!event.target.dataset.filter) return;
+    filter = event.target.dataset.filter;
+    renderGifts();
   });
 
   window.addEventListener('hashchange', () => {
-    if (client) {
-      filter = 'all';
-      token = routeToken();
-
-      if (token) {
-        openShared();
-      } else {
-        openAdmin();
-      }
-    }
+    if (!client) return;
+    token = routeToken();
+    if (token) openShared();
+    else openHome();
   });
 
   start();

@@ -1,7 +1,9 @@
 <!doctype html>
 <html lang="es">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f6f3ee">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f3ee">
   <title>Regalos de Navidad</title>
   <link rel="stylesheet" href="styles.css">
   <script src="config.js"></script>
@@ -10,45 +12,110 @@
 </head>
 <body>
   <main class="wrap">
-    <header class="top"><a class="brand" href="./" aria-label="Inicio"><span class="brand-icon">✦</span><span><small>Navidad · lista de regalos</small><strong>Regalos con cariño</strong></span></a><span id="modeBadge" class="badge hidden"></span></header>
-    <section class="intro"><h1 id="pageTitle">Tus regalos, en orden.</h1><p id="pageSubtitle">Un detalle organizado para cada persona.</p></section>
+    <header class="top">
+      <a class="brand" href="./" aria-label="Inicio">
+        <span class="brand-icon">✦</span>
+        <span>
+          <small>Navidad · lista de regalos</small>
+          <strong>Regalos con cariño</strong>
+        </span>
+      </a>
+      <span id="modeBadge" class="badge hidden"></span>
+    </header>
+
+    <section class="intro">
+      <h1 id="pageTitle">Tus regalos, en orden.</h1>
+      <p id="pageSubtitle">Crea una cuenta o inicia sesión para gestionar tus listas.</p>
+    </section>
+
     <section id="loading" class="panel notice">Conectando con la lista…</section>
-    <section id="setupNotice" class="panel notice hidden">Falta conectar Supabase. Sigue los pasos de <strong>README.md</strong> para configurar la aplicación.</section>
-    <section id="errorNotice" class="panel notice error hidden"></section>
+    <section id="setupNotice" class="panel notice hidden">
+      Falta conectar Supabase. Sigue los pasos de <strong>README.md</strong> para configurar la aplicación.
+    </section>
+    <section id="errorNotice" class="panel notice error hidden" role="alert"></section>
+
+    <section id="authPanel" class="panel hidden">
+      <h2>Tu cuenta</h2>
+      <p>Regístrate gratis. Empezarás con tus listas vacías.</p>
+      <div class="auth-tabs" role="tablist" aria-label="Acceso a la cuenta">
+        <button class="auth-tab active" type="button" data-auth-mode="login">Iniciar sesión</button>
+        <button class="auth-tab" type="button" data-auth-mode="register">Crear cuenta</button>
+      </div>
+      <p id="authNotice" class="auth-notice hidden" role="status"></p>
+
+      <form id="loginForm" class="login-form">
+        <input id="loginEmail" class="input" type="email" autocomplete="username"
+          placeholder="Correo electrónico" aria-label="Correo electrónico" required>
+        <input id="loginPassword" class="input" type="password" autocomplete="current-password"
+          placeholder="Contraseña" aria-label="Contraseña" required>
+        <button class="button primary" type="submit">Entrar</button>
+      </form>
+
+      <form id="registerForm" class="login-form hidden">
+        <input id="registerEmail" class="input" type="email" autocomplete="email"
+          placeholder="Correo electrónico" aria-label="Correo electrónico" required>
+        <input id="registerPassword" class="input" type="password" autocomplete="new-password"
+          minlength="6" placeholder="Contraseña (mínimo 6 caracteres)"
+          aria-label="Contraseña, mínimo 6 caracteres" required>
+        <button class="button primary" type="submit">Crear cuenta</button>
+      </form>
+    </section>
+
+    <section id="myApp" class="hidden">
+      <div class="admin-head">
+        <div>
+          <h2>Mis personas</h2>
+          <p>Solo tú puedes ver tus listas. Comparte el enlace de una persona si quieres colaborar.</p>
+        </div>
+        <button id="logout" class="button" type="button">Cerrar sesión</button>
+      </div>
+      <form id="addPersonForm" class="add-person-form">
+        <input id="personName" class="input" maxlength="60"
+          placeholder="Nombre de la persona" aria-label="Nombre de la persona" required>
+        <button class="button primary" type="submit">＋ Añadir persona</button>
+      </form>
+      <div id="myLists" class="admin-lists"></div>
+    </section>
+
     <section id="sharedApp" class="hidden">
-      <div class="summary"><article class="card"><span>Regalos pendientes</span><strong id="pendingTotal">0,00 €</strong></article><article class="card"><span>Regalos comprados</span><strong id="boughtTotal">0,00 €</strong></article><article class="card all"><span>Total de esta lista</span><strong id="grandTotal">0,00 €</strong></article></div>
-      <div class="controls"><h2 id="listTitle">Regalos</h2><div class="filters"><button class="filter active" data-filter="all">Todos</button><button class="filter" data-filter="pending">Pendientes</button><button class="filter" data-filter="bought">Comprados</button></div></div>
+      <div class="summary">
+        <article class="card">
+          <span>Regalos pendientes</span>
+          <strong id="pendingTotal">0,00 €</strong>
+        </article>
+        <article class="card">
+          <span>Regalos comprados</span>
+          <strong id="boughtTotal">0,00 €</strong>
+        </article>
+        <article class="card all">
+          <span>Total de esta lista</span>
+          <strong id="grandTotal">0,00 €</strong>
+        </article>
+      </div>
+      <div class="controls">
+        <h2 id="listTitle">Regalos</h2>
+        <div class="filters">
+          <button class="filter active" type="button" data-filter="all">Todos</button>
+          <button class="filter" type="button" data-filter="pending">Pendientes</button>
+          <button class="filter" type="button" data-filter="bought">Comprados</button>
+        </div>
+      </div>
       <div id="giftList" class="list"></div>
       <form id="addForm" class="add-form">
-  <input
-    id="giftName"
-    class="input"
-    maxlength="90"
-    placeholder="¿Qué regalo quieres añadir?"
-    required
-  >
-  <input
-    id="giftPrice"
-    class="input"
-    type="number"
-    min="0"
-    step="0.01"
-    placeholder="Precio (€)"
-    required
-  >
-  <input
-    id="giftPaidBy"
-    class="input"
-    type="text"
-    maxlength="60"
-    placeholder="¿Quién lo ha pagado?"
-  >
-  <button class="button primary" type="submit">＋ Añadir regalo</button>
-</form>
-      <p class="foot">Esta lista se comparte mediante un enlace privado. Cualquiera que tenga el enlace podrá ver y modificar los regalos de esta persona.</p>
+        <input id="giftName" class="input" maxlength="90"
+          placeholder="¿Qué regalo quieres añadir?" aria-label="Nombre del regalo" required>
+        <input id="giftPrice" class="input" type="number" min="0" step="0.01"
+          placeholder="Precio (€)" aria-label="Precio en euros" required>
+        <input id="giftPaidBy" class="input" type="text" maxlength="60"
+          placeholder="¿Quién lo ha pagado?" aria-label="Quién ha pagado el regalo">
+        <button class="button primary" type="submit">＋ Añadir regalo</button>
+      </form>
+      <p class="foot">
+        Esta lista se comparte mediante un enlace privado. Cualquiera que tenga el enlace podrá ver y modificar
+        los regalos de esta persona.
+      </p>
     </section>
-    <section id="adminLogin" class="panel hidden"><h2>Acceso de administración</h2><p>Inicia sesión para consultar y gestionar todas las listas.</p><form id="loginForm" class="login-form"><input id="email" class="input" type="email" autocomplete="username" placeholder="Correo electrónico" required><input id="password" class="input" type="password" autocomplete="current-password" placeholder="Contraseña" required><button class="button primary" type="submit">Entrar</button></form></section>
-    <section id="adminApp" class="hidden"><div class="admin-head"><div><h2>Todas las listas</h2><p>Los enlaces privados dan acceso solo a la lista correspondiente.</p></div><button id="logout" class="button">Cerrar sesión</button></div><div id="adminLists" class="admin-lists"></div></section>
+
     <footer class="foot">Las listas se guardan en la nube y se sincronizan al abrirlas desde otro móvil.</footer>
   </main>
 </body>
