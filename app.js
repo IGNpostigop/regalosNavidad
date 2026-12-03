@@ -242,7 +242,8 @@
     const { data, error: authError } = await client.auth.signUp({ email, password });
     button.disabled = false;
     if (authError) {
-      error('No se pudo crear la cuenta. Comprueba el correo y que la contraseña tenga al menos 6 caracteres.');
+      console.error('Error al registrar usuario:', authError);
+      error('Error de registro: ' + authError.message);
       return;
     }
     if (data.session) {
